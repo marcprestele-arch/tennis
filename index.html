@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-select=no">
+    <title>Platzreservierung - SSV Illerberg-Thal Tennis</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+    <style>
+        :root {
+            --primary-color: #0078d4;
+            --bg-color: #f3f2f1;
+            --border-color: #edebe9;
+            --tennis-green: #8cb83e;
+            --admin-color: #a4262c;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 10px;
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 20px;
+            background: #ffffff;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            border-radius: 6px;
+            margin-bottom: 10px;
+            border-left: 6px solid var(--tennis-green);
+        }
+
+        .logo-area { display: flex; align-items: center; gap: 12px; }
+        .logo-icon { width: 35px; height: 35px; fill: var(--tennis-green); }
+        h1 { margin: 0; font-size: 20px; color: #111; font-weight: 700; }
+        .sub-title { font-size: 12px; color: #605e5c; margin: 0; }
+
+        .header-right { display: flex; align-items: center; gap: 10px; }
+        #current-date { font-size: 13px; font-weight: bold; background: #f3f2f1; padding: 6px 12px; border-radius: 20px; }
+
+        .btn {
+            border: none; padding: 8px 14px; border-radius: 4px; font-weight: 600; cursor: pointer; font-size: 13px;
+        }
+        .btn-admin { background: #323130; color: white; }
+        .btn-admin.active { background: var(--admin-color); }
+        .btn-save { background: var(--tennis-green); color: white; }
+
+        .main-container { display: flex; flex: 1; gap: 15px; overflow: hidden; }
+
+        /* Seitenleiste */
+        .sidebar {
+            width: 250px; background: white; border-radius: 6px; padding: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;
+        }
+        .sidebar h2 { font-size: 16px; margin-top: 0; padding-bottom: 6px; border-bottom: 1px solid var(--border-color); }
+        
+        #admin-box { display: none; background: #fde7e9; padding: 8px; border-radius: 4px; margin-bottom: 10px; border: 1px solid #f33527; }
+        .file-input-wrapper input { width: 100%; font-size: 11px; margin-top: 5px; }
+
+        .member-list {
+            flex: 1; overflow-y: auto; border: 1px solid var(--border-color); padding: 8px; background: #faf9f8; border-radius: 4px;
+        }
+
+        .member-tag {
+            background: #cee4f4; color: #004578; padding: 8px 10px; margin-bottom: 6px; border-radius: 4px;
+            font-weight: 600; font-size: 13px; border-left: 4px solid var(--primary-color);
+            user-select: none; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; cursor: pointer;
+        }
+        .member-tag.selected { background: #0078d4; color: white; border-left-color: #004578; }
+
+        /* Kalender Grid */
+        .calendar-container {
+            flex: 1; background: white; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            overflow-y: auto; display: grid; grid-template-columns: 60px repeat(4, 1fr);
+            grid-template-rows: 40px repeat(15, 95px);
+        }
+
+        .calendar-header {
+            background: #f3f2f1; position: sticky; top: 0; z-index: 10; display: flex;
+            align-items: center; justify-content: center; font-weight: bold; font-size: 13px;
+            border-bottom: 2px solid #ccc; border-right: 1px solid var(--border-color);
+        }
+
+        .time-cell {
+            grid-column: 1; display: flex; align-items: flex-start; justify-content: center;
+            padding-top: 6px; font-size: 12px; color: #323130; border-right: 2px solid #ccc;
+            border-bottom: 1px solid var(--border-color); background: #f3f2f1; font-weight: bold;
+        }
+
+        .slot-cell {
+            border-right: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);
+            position: relative; background: #ffffff; padding: 4px; display: flex;
+            flex-direction: column; gap: 3px; justify-content: flex-start; cursor: pointer;
+        }
+        .slot-cell.drag-over { background: #f3f9fe; box-shadow: inset 0 0 0 2px var(--primary-color); }
+        .slot-cell.full { background: #faf9f8; }
+
+        .placed-tag {
+            background: #dff6dd; color: #107c41; border-left: 3px solid #107c41; padding: 2px 6px;
+            border-radius: 4px; font-weight: 600; font-size: 11px; display: flex;
+            justify-content: space-between; align-items: center; box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+        }
+
+        .remove-btn { background: none; border: none; color: #a19f9d; cursor: pointer; font-size: 14px; font-weight: bold; padding: 0 0 0 4px; }
+        .remove-btn:hover { color: #a4262c; }
+        .slot-counter { position: absolute; bottom: 2px; right: 4px; font-size: 8px; color: #a19f9d; pointer-events: none; }
+
+        /* MOBIL-OPTIMIERUNG (Responsive Design) */
+        @media (max-width: 768px) {
+            body { padding: 5px; height: auto; overflow: initial; }
+            header { flex-direction: column; gap: 8px; align-items: flex-start; padding: 10px; }
+            .header-right { width: 100%; justify-content: space-between; }
+            .main-container { flex-direction: column; height: auto; overflow: initial; }
+            .sidebar { width: 100%; height: 220px; }
+            .calendar-container { grid-template-rows: 40px repeat(15, 110px); overflow-x: auto; }
+            h1 { font-size: 16px; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo-area">
+            <svg class="logo-icon" viewBox="0 0 24 24"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 19.3ea,8.5C16.5,9.75 14.25,12 13,14.85A8,8 0 0,1 4.5,12.11C4.5,11.2 4.65,10.33 4.93,9.5C8,9.5 10.75,7.34 11.72,4.42C11.81,4.41 11.9,4.4 12,4M5.31,14.5C6.83,16.57 9.2,18.06 11.94,18.43C11.23,15.17 8.71,12.56 5.41,11.74C5.31,12.64 5.27,13.57 5.31,14.5M14,19.46C14.47,19.5 14.94,19.55 15.42,19.53C18.15,18.57 20.15,16.27 20.57,13.43C17.38,13.1 14.73,15.5 13.88,18.64C13.93,18.91 13.97,19.19 14,19.46Z" /></svg>
+            <div>
+                <h1>SSV Illerberg-Thal Tennis</h1>
+                <p class="sub-title">Digitales Steckbrett</p>
+            </div>
+        </div>
+        <div class="header-right">
+            <div id="current-date"></div>
+            <button class="btn btn-save" onclick="saveCurrentBooking()">Speichern</button>
+            <button class="btn btn-admin" id="admin-toggle-btn" onclick="toggleAdminMode()">Admin</button>
+        </div>
+    </header>
+
+    <div class="main-container">
+        <div class="sidebar">
+            <h2>Mitglieder (Tippen zum Wählen)</h2>
+            <div id="admin-box">
+                <strong style="font-size:11px; color:var(--admin-color);">Admin: Excel-Liste laden</strong>
+                <div class="file-input-wrapper"><input type="file" id="excel-file" accept=".xlsx, .xls" /></div>
+            </div>
+            <div class="member-list" id="member-list"></div>
+        </div>
+
+        <div class="calendar-container" id="calendar-grid">
+            <div class="calendar-header">Zeit</div>
+            <div class="calendar-header" style="border-bottom: 3px solid #d83b01;">Pl. 1</div>
+            <div class="calendar-header" style="border-bottom: 3px solid #107c41;">Pl. 2</div>
+            <div class="calendar-header" style="border-bottom: 3px solid #0078d4;">Pl. 3</div>
+            <div class="calendar-header" style="border-bottom: 3px solid #ffb900;">Pl. 4</div>
+        </div>
+    </div>
+
+    <script>
+        // ================= CONFIGURE FIREBASE HERE =================
+     const firebaseConfig = {
+  apiKey: "AIzaSyBBPdYKg6vIuGkNGCGYria8YO-arfQgCDo",
+  authDomain: "ssv-tennis-172bc.firebaseapp.com",
+  databaseURL: "https://ssv-tennis-172bc-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "ssv-tennis-172bc",
+  storageBucket: "ssv-tennis-172bc.firebasestorage.app",
+  messagingSenderId: "243407875718",
+  appId: "1:243407875718:web:50fbb7a40bf4d1a25f6b07",
+  measurementId: "G-G7L47J2XSH"
+};
+        // ===========================================================
+
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        const ADMIN_PASSWORD = "ssvadmin123"; 
+        let isAdmin = false;
+        let selectedMemberName = null;
+        const todayKey = new Date().toISOString().split('T')[0];
+
+        // Datum anzeigen
+        document.getElementById('current-date').innerText = new Date().toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+
+        // Grid erzeugen
+        const grid = document.getElementById('calendar-grid');
+        for (let hour = 8; hour <= 22; hour++) {
+            const timeCell = document.createElement('div');
+            timeCell.className = 'time-cell';
+            timeCell.innerText = `${String(hour).padStart(2, '0')}:00`;
+            grid.appendChild(timeCell);
+
+            for (let court = 1; court <= 4; court++) {
+                const slot = document.createElement('div');
+                slot.className = 'slot-cell';
+                slot.id = `slot-${hour}-${court}`;
+                
+                const counter = document.createElement('span');
+                counter.className = 'slot-counter';
+                counter.innerText = '0/4';
+                slot.appendChild(counter);
+
+                // Drag & Drop für PC
+                slot.addEventListener('dragover', (e) => e.preventDefault());
+                slot.addEventListener('drop', dropName);
+                
+                // Klick-Modus für Smartphone & PC
+                slot.addEventListener('click', function() {
+                    if (selectedMemberName) {
+                        handleTargetSelection(this, selectedMemberName);
+                        selectedMemberName = null;
+                        document.querySelectorAll('.member-tag').forEach(t => t.classList.remove('selected'));
+                    }
+                });
+
+                grid.appendChild(slot);
+            }
+        }
+
+        function toggleAdminMode() {
+            if (!isAdmin) {
+                if (prompt("Admin-Passwort:") === ADMIN_PASSWORD) {
+                    isAdmin = true;
+                    document.getElementById('admin-toggle-btn').innerText = "Logout";
+                    document.getElementById('admin-box').style.display = 'block';
+                }
+            } else {
+                isAdmin = false;
+                document.getElementById('admin-toggle-btn').innerText = "Admin";
+                document.getElementById('admin-box').style.display = 'none';
+            }
+        }
+
+        // Excel-Import (Nur über Admin)
+        document.getElementById('excel-file').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet);
+                const names = jsonData.map(row => row.Name || row[Object.keys(row)[0]]).filter(Boolean);
+                
+                // Liste global in Firebase speichern, damit alle Geräte sie synchron haben
+                database.ref('member_list').set(names);
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // Live-Laden der Mitgliederliste aus der Online-Datenbank
+        database.ref('member_list').on('value', snapshot => {
+            const listContainer = document.getElementById('member-list');
+            listContainer.innerHTML = '';
+            const names = snapshot.val() || [];
+            
+            if(names.length === 0) {
+                listContainer.innerHTML = '<p style="font-size:11px; text-align:center;">Keine Liste online.</p>';
+                return;
+            }
+
+            names.forEach((name, index) => {
+                const tag = document.createElement('div');
+                tag.className = 'member-tag';
+                tag.innerText = name;
+                tag.draggable = true;
+
+                tag.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', name));
+                
+                // Klick-Auswahl (Smartphonefreundlich)
+                tag.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    document.querySelectorAll('.member-tag').forEach(t => t.classList.remove('selected'));
+                    if (selectedMemberName === name) {
+                        selectedMemberName = null;
+                    } else {
+                        selectedMemberName = name;
+                        tag.classList.add('selected');
+                    }
+                });
+                listContainer.appendChild(tag);
+            });
+        });
+
+        function dropName(e) {
+            e.preventDefault();
+            const name = e.dataTransfer.getData('text/plain');
+            if (name) handleTargetSelection(this, name);
+        }
+
+        function handleTargetSelection(slotElement, name) {
+            const currentPlayers = slotElement.querySelectorAll('.placed-tag');
+            if (currentPlayers.length >= 4) { alert('Platz ist voll!'); return; }
+            
+            let exists = false;
+            currentPlayers.forEach(p => { if(p.querySelector('span').innerText === name) exists = true; });
+            if (exists) { alert('Bereits eingetragen!'); return; }
+
+            createPlacedTag(slotElement, name);
+            updateCounter(slotElement);
+        }
+
+        function createPlacedTag(slotElement, name) {
+            const placedTag = document.createElement('div');
+            placedTag.className = 'placed-tag';
+            
+            const nameSpan = document.createElement('span');
+            nameSpan.innerText = name;
+            placedTag.appendChild(nameSpan);
+
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'remove-btn';
+            removeBtn.innerHTML = '&times;';
+            removeBtn.onclick = function(e) {
+                e.stopPropagation();
+                placedTag.remove();
+                updateCounter(slotElement);
+            };
+
+            placedTag.appendChild(removeBtn);
+            slotElement.insertBefore(placedTag, slotElement.querySelector('.slot-counter'));
+        }
+
+        function updateCounter(slotElement) {
+            const count = slotElement.querySelectorAll('.placed-tag').length;
+            slotElement.querySelector('.slot-counter').innerText = `${count}/4`;
+            if (count >= 4) slotElement.classList.add('full');
+            else slotElement.classList.remove('full');
+        }
+
+        // ONLINE SPEICHERN (Für alle sichtbar)
+        function saveCurrentBooking() {
+            const bookings = {};
+            document.querySelectorAll('.slot-cell').forEach(slot => {
+                const players = [];
+                slot.querySelectorAll('.placed-tag span').forEach(span => players.push(span.innerText));
+                if(players.length > 0) bookings[slot.id] = players;
+            });
+
+            database.ref('bookings/' + todayKey).set(bookings)
+                .then(() => alert('Erfolgreich für alle Geräte gespeichert!'));
+        }
+
+        // LIVE DATEN LADEN (Sobald jemand auf einem anderen Gerät speichert, aktualisiert es sich hier von selbst!)
+        database.ref('bookings/' + todayKey).on('value', snapshot => {
+            // Erstmal alle alten Schilder löschen
+            document.querySelectorAll('.slot-cell').forEach(slot => {
+                slot.querySelectorAll('.placed-tag').forEach(tag => tag.remove());
+                updateCounter(slot);
+            });
+
+            const slotsData = snapshot.val();
+            if(!slotsData) return;
+
+            Object.keys(slotsData).forEach(slotId => {
+                const slotElement = document.getElementById(slotId);
+                if(slotElement) {
+                    slotsData[slotId].forEach(name => createPlacedTag(slotElement, name));
+                    updateCounter(slotElement);
+                }
+            });
+        });
+    </script>
+</body>
+</html>
